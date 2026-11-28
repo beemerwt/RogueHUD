@@ -57,15 +57,19 @@ end
 
 local function Entries(which)
   local cfg = RH.db.cooldown
-  local base
-  if RH.preview then base = Catalogue(which)
-  elseif cfg.source == "curated" then base = Catalogue(which)
+  local base, curated
+  if RH.preview then base, curated = Catalogue(which), true
+  elseif cfg.source == "curated" then base, curated = Catalogue(which), true
   elseif cfg.source == "custom" then base = cfg[which == "essential" and "customEssential" or "customUtility"] or {}
-  else base = NativeIDs(which) or Catalogue(which) end
+  else
+    base = NativeIDs(which)
+    if not base then base, curated = Catalogue(which), true end
+  end
   local extras = cfg[which == "essential" and "extraEssential" or "extraUtility"] or {}
   local result, seen = {}, {}
   local function Add(value)
     if type(value) ~= "number" then return end
+    if curated and which == "utility" and RH.SpellKeyForID(value) == "stealth" then return end
     local known = RH.BestKnownForID(value) or (RH.preview and value)
     if known == RIPOSTE_ID then return end
     if known and not cfg.hidden[value] and not cfg.hidden[tostring(value)] and not seen[known] then
@@ -75,6 +79,16 @@ local function Entries(which)
   end
   for _, id in ipairs(base) do Add(id) end
   for _, id in ipairs(extras) do Add(id) end
+  if curated and which == "utility" then
+    local hidden = false
+    for _, id in ipairs(RH.spells.stealth) do
+      if cfg.hidden[id] or cfg.hidden[tostring(id)] then hidden = true break end
+    end
+    if not hidden then
+      local stealth = RH.KnownRank(RH.spells.stealth) or (RH.preview and RH.spells.stealth[1])
+      if stealth then result[#result + 1] = stealth end
+    end
+  end
   if which == "essential" and RH.Knows(RIPOSTE_ID)
     and not cfg.hidden[RIPOSTE_ID] and not cfg.hidden[tostring(RIPOSTE_ID)] then
     result[#result + 1] = RIPOSTE_ID

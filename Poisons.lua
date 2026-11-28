@@ -212,8 +212,12 @@ local function Refresh()
   end
   holder:SetShown(#keys > 0)
   for _, button in pairs(buttons) do button:Hide() end
-  local width = #keys > 0 and (#keys * cfg.size + (#keys - 1) * cfg.gap) or 1
-  holder:SetSize(width, cfg.size)
+  local count = #keys
+  local rows = math.ceil(count / 2)
+  local stride = cfg.size + cfg.gap
+  local width = count > 0 and (2 * cfg.size + cfg.gap) or 1
+  local height = count > 0 and (rows * cfg.size + (rows - 1) * cfg.gap) or 1
+  holder:SetSize(width, height)
   holder:ClearAllPoints()
   if cfg.side == "LEFT" then
     holder:SetPoint("RIGHT", RH.hud, "LEFT", -8 + cfg.x, cfg.y)
@@ -222,8 +226,14 @@ local function Refresh()
   end
   for index, key in ipairs(keys) do
     local button = buttons[key]
+    local row = math.floor((index - 1) / 2)
     button:ClearAllPoints()
-    button:SetPoint("LEFT", holder, "LEFT", (index - 1) * (cfg.size + cfg.gap), 0)
+    if index == count and count % 2 == 1 then
+      button:SetPoint("TOP", holder, "TOP", 0, -row * stride)
+    else
+      local column = (index - 1) % 2
+      button:SetPoint("TOPLEFT", holder, "TOPLEFT", column * stride, -row * stride)
+    end
     button:Show()
   end
   UpdateWeaponState()

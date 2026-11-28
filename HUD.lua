@@ -17,9 +17,16 @@ end
 RH.Color = Color
 
 local WHITE = "Interface\\Buttons\\WHITE8X8"
+-- Match visible emblem and swords sizes using the reported in-game screenshot.
+local PVP_VISUAL_SCALE = 25 / 48
+local PVP_VISUAL_X_OFFSET = -16.5
+local PVP_VISUAL_Y_OFFSET = -4
+-- WoW anchor Y grows upward; this moves the visible icon gap down to the bar gap.
+local ICON_GAP_Y_OFFSET = -16
+local INDICATOR_GAP = 0
 function RH.NewText(parent, size, layer)
   local fs = parent:CreateFontString(nil, layer or "OVERLAY", "GameFontNormal")
-  fs:SetFont(STANDARD_TEXT_FONT, size or 12, "OUTLINE")
+  fs:SetFont(STANDARD_TEXT_FONT, size or 12, "")
   fs:SetTextColor(1, 1, 1)
   return fs
 end
@@ -43,12 +50,51 @@ end
 
 local hud, energy, health, combo, swingMain, swingOff, gcd
 local energyText, healthText, healthPercentText
+local combatGradient, indicatorGroup, pvpIcon, combatIcon, pvpAtlas
+local pvpNativeWidth, pvpNativeHeight, combatNativeWidth, combatNativeHeight
+local showPvpIcon, showCombatIcon = false, false
+local PositionIndicatorGroup
 local energyMarks = {}
 local gcdEdges = {}
 local gcdSpark
 local swingStart = {main = 0, off = 0}
 local swingDuration = {main = nil, off = nil}
+local blizzardSwingBars = {
+  main = {name = "SwingTimerMainHandFrame"},
+  off = {name = "SwingTimerOffHandFrame"},
+  ranged = {name = "SwingTimerRangedFrame"},
+}
 local gcdStart, gcdDuration, gcdEnd, gcdNamedAt, gcdEstimated = nil, nil, 0, 0, false
+
+local function SetBlizzardSwingHidden(state, hidden)
+  local frame = rawget(_G, state.name)
+  if frame ~= state.frame then
+    if state.frame and state.hidden and state.alpha then
+      RH.Safe(state.frame.SetAlpha, state.frame, state.alpha)
+    end
+    state.frame, state.alpha, state.hidden = frame, nil, false
+  end
+  if not frame or not frame.GetAlpha or not frame.SetAlpha then return end
+  if hidden then
+    local alpha = RH.Plain(RH.Safe(frame.GetAlpha, frame))
+    if type(alpha) == "number" and (not state.hidden or alpha > 0) then state.alpha = alpha end
+    if state.alpha == nil then state.alpha = 1 end
+    state.hidden = true
+    if alpha ~= 0 then RH.Safe(frame.SetAlpha, frame, 0) end
+  elseif state.hidden then
+    state.hidden = false
+    RH.Safe(frame.SetAlpha, frame, state.alpha or 1)
+    state.alpha = nil
+  end
+end
+
+local function SyncBlizzardSwings()
+  local db = RH.db
+  local active = hud and hud:IsShown() and db and db.enabled and db.swing.enabled
+  SetBlizzardSwingHidden(blizzardSwingBars.main, active and swingMain:IsShown())
+  SetBlizzardSwingHidden(blizzardSwingBars.off, active and swingOff:IsShown())
+  SetBlizzardSwingHidden(blizzardSwingBars.ranged, active and db.swing.hideBlizzardRanged)
+end
 
 local function StopGCD()
   gcd:SetScript("OnUpdate", nil)
@@ -118,6 +164,7 @@ local function Build()
   hud:SetSize(240, 72)
   hud:SetPoint("CENTER", UIParent, "CENTER", 0, -190)
   hud:SetFrameStrata("MEDIUM")
+  hud:HookScript("OnHide", SyncBlizzardSwings)
   hud:SetMovable(true)
   hud:EnableMouse(true)
   hud:RegisterForDrag("LeftButton")
@@ -151,6 +198,10 @@ local function Build()
   end
 
   health = Bar(hud, "health")
+  combatGradient = health:CreateTexture(nil, "OVERLAY", nil, 3)
+  combatGradient:SetTexture(WHITE)
+  combatGradient:SetAllPoints(health)
+  combatGradient:Hide()
   local healthOverlay = CreateFrame("Frame", nil, health)
   healthOverlay:SetAllPoints(health)
   healthOverlay:SetFrameLevel(health:GetFrameLevel() + 8)
@@ -160,6 +211,15 @@ local function Build()
   healthPercentText:SetPoint("RIGHT", health, "RIGHT", -4, 0)
   healthPercentText:SetJustifyH("RIGHT")
   healthPercentText:Hide()
+  indicatorGroup = CreateFrame("Frame", nil, hud)
+  indicatorGroup:SetFrameLevel(healthOverlay:GetFrameLevel())
+  indicatorGroup:Hide()
+  pvpIcon = indicatorGroup:CreateTexture(nil, "OVERLAY", nil, 7)
+  pvpIcon:Hide()
+  combatIcon = indicatorGroup:CreateTexture(nil, "OVERLAY", nil, 7)
+  combatIcon:SetAtlas("combat_swords-icon", true)
+  combatNativeWidth, combatNativeHeight = combatIcon:GetSize()
+  combatIcon:Hide()
   RH.healthBar = health
   RH.healthText = healthText
   RH.healthPercentText = healthPercentText
@@ -315,13 +375,17 @@ function RH.UpdateEnergyMarks()
 end
 
 function RH.UpdateSwings()
-  if not RH.db or not RH.db.swing.enabled then return end
+  if not RH.db or not RH.db.enabled or not RH.db.swing.enabled then
+    SyncBlizzardSwings()
+    return
+  end
   if RH.preview then
     swingMain:SetMinMaxValues(0, 1)
     swingOff:SetMinMaxValues(0, 1)
     swingMain:SetValue(0.65)
     swingOff:SetValue(0.3)
     swingOff:Show()
+    SyncBlizzardSwings()
     return
   end
   local mainSpeed, offSpeed = UnitAttackSpeed("player")
@@ -338,6 +402,7 @@ function RH.UpdateSwings()
     swingOff:SetMinMaxValues(0, offSpeed)
     swingOff:SetValue(math.min(offSpeed, now - swingStart.off))
   end
+  SyncBlizzardSwings()
 end
 
 local VANISH_AURAS = {11327, 11329}
@@ -479,18 +544,101 @@ local function PositionStack(updateCastbar)
   end
   RH.hudStackTop = highest or 0
   RH.hudStackBottom = lowest or -hud:GetHeight()
+  if PositionIndicatorGroup then PositionIndicatorGroup(showPvpIcon, showCombatIcon) end
   if updateCastbar and RH.PositionCastbar then RH.PositionCastbar() end
 end
 RH.ReflowHUDStack = function() PositionStack(false) end
 
+local function SizeIndicatorIcons()
+  if not pvpNativeWidth or not pvpNativeHeight then return end
+  local pvpLongest = math.max(pvpNativeWidth, pvpNativeHeight)
+  local combatLongest = math.max(combatNativeWidth, combatNativeHeight)
+  if pvpLongest <= 0 or combatLongest <= 0 then return end
+  local target = math.max(pvpLongest, combatLongest)
+  pvpIcon:SetSize(pvpNativeWidth * target / pvpLongest * PVP_VISUAL_SCALE,
+    pvpNativeHeight * target / pvpLongest * PVP_VISUAL_SCALE)
+  combatIcon:SetSize(combatNativeWidth * target / combatLongest, combatNativeHeight * target / combatLongest)
+end
+
+PositionIndicatorGroup = function(showPvp, showCombat)
+  local icons = {}
+  if showPvp then icons[#icons + 1] = pvpIcon end
+  if showCombat then icons[#icons + 1] = combatIcon end
+  if #icons == 0 then indicatorGroup:Hide() return end
+
+  local height, width = 0, 0
+  for _, icon in ipairs(icons) do
+    height = height + icon:GetHeight()
+    width = math.max(width, icon:GetWidth())
+  end
+  height = height + (#icons - 1) * INDICATOR_GAP
+  indicatorGroup:SetSize(width, height)
+  indicatorGroup:ClearAllPoints()
+  local db = RH.db
+  local gapOffset = showPvp and showCombat and ICON_GAP_Y_OFFSET or 0
+  if db.health.enabled ~= db.energy.enabled then
+    indicatorGroup:SetPoint("LEFT", db.health.enabled and health or energy, "RIGHT", 4, gapOffset)
+  else
+    local gap = db.stackGap
+    local aboveHealth = db.combo.enabled and db.combo.height + gap or 0
+    local gapMidpoint = -aboveHealth - db.health.height - gap / 2
+    indicatorGroup:SetPoint("LEFT", hud, "TOPRIGHT", 4, gapMidpoint + gapOffset)
+  end
+
+  local y = 0
+  for _, icon in ipairs(icons) do
+    icon:ClearAllPoints()
+    icon:SetPoint("TOP", indicatorGroup, "TOP",
+      icon == pvpIcon and PVP_VISUAL_X_OFFSET or 0,
+      -y + (icon == pvpIcon and PVP_VISUAL_Y_OFFSET or 0))
+    y = y + icon:GetHeight() + INDICATOR_GAP
+  end
+  indicatorGroup:Show()
+end
+
+function RH.UpdateHealthIndicators()
+  if not health or not RH.db then return end
+  local db = RH.db
+  local visible = db.enabled and db.health.enabled
+  local bottom, top = db.health.combatBottom, db.health.combatTop
+  if combatGradient.SetGradient and CreateColor then
+    combatGradient:SetGradient("VERTICAL",
+      CreateColor(bottom[1], bottom[2], bottom[3], bottom[4]),
+      CreateColor(top[1], top[2], top[3], top[4]))
+  elseif combatGradient.SetGradientAlpha then
+    combatGradient:SetGradientAlpha("VERTICAL",
+      bottom[1], bottom[2], bottom[3], bottom[4],
+      top[1], top[2], top[3], top[4])
+  end
+  local inCombat = UnitAffectingCombat and RH.Plain(RH.Safe(UnitAffectingCombat, "player")) == true
+  combatGradient:SetShown(visible and db.health.combatIndicator and (RH.preview or inCombat))
+
+  local faction = RH.Plain(RH.Safe(UnitFactionGroup, "player"))
+  local atlas = faction == "Alliance" and "UI-HUD-UnitFrame-SmallCircle-Alliance"
+    or faction == "Horde" and "UI-HUD-UnitFrame-SmallCircle-Horde" or nil
+  if atlas and atlas ~= pvpAtlas then
+    pvpIcon:SetAtlas(atlas, true)
+    pvpNativeWidth, pvpNativeHeight = pvpIcon:GetSize()
+    pvpAtlas = atlas
+    SizeIndicatorIcons()
+  end
+  local flagged = UnitIsPVP and RH.Plain(RH.Safe(UnitIsPVP, "player")) == true
+  showPvpIcon = db.enabled and db.health.pvpIndicator and atlas ~= nil and (RH.preview or flagged)
+  showCombatIcon = db.enabled and db.health.combatIcon and (RH.preview or inCombat)
+  pvpIcon:SetShown(showPvpIcon)
+  combatIcon:SetShown(showCombatIcon)
+  PositionIndicatorGroup(showPvpIcon, showCombatIcon)
+end
+
 local function Layout()
   if not hud or not RH.db then return end
   RH.UpdateEnergyColor()
+  RH.UpdateHealthIndicators()
   if InCombatLockdown() then RH.layoutPending = true RH.UpdateGCD() return end
   RH.layoutRunning = true
   local db = RH.db
   hud:SetShown(db.enabled)
-  if not db.enabled then RH.layoutRunning = false RH.UpdateGCD() return end
+  if not db.enabled then RH.layoutRunning = false RH.UpdateSwings() RH.UpdateGCD() return end
   hud:SetScale(db.scale)
   hud:SetAlpha(db.alpha)
   for _, bar in ipairs({energy, health, swingMain, swingOff}) do RH.Style.ApplyBar(bar) end
@@ -578,6 +726,13 @@ RH.On("UNIT_HEALTH", function(_, unit) if unit == "player" then RH.UpdateResourc
 RH.On("UNIT_MAXHEALTH", function(_, unit) if unit == "player" then RH.UpdateResources() end end)
 RH.On("PLAYER_TARGET_CHANGED", RH.UpdateResources)
 RH.On("PLAYER_ENTERING_WORLD", RH.UpdateResources)
+RH.On("PLAYER_ENTERING_WORLD", RH.UpdateHealthIndicators)
+RH.On("ZONE_CHANGED_NEW_AREA", RH.UpdateHealthIndicators)
+RH.On("PLAYER_FLAGS_CHANGED", RH.UpdateHealthIndicators)
+RH.On("UNIT_FLAGS", function(_, unit) if unit == "player" then RH.UpdateHealthIndicators() end end)
+RH.On("UNIT_FACTION", function(_, unit) if unit == "player" then RH.UpdateHealthIndicators() end end)
+RH.On("PLAYER_REGEN_DISABLED", RH.UpdateHealthIndicators)
+RH.On("PLAYER_REGEN_ENABLED", RH.UpdateHealthIndicators)
 RH.On("PLAYER_SWING", function(_, duration, swingType)
   duration = PlainValue(duration)
   if not duration or duration <= 0 then return end

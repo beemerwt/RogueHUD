@@ -39,7 +39,7 @@ RH.spells = {
 }
 
 RH.essentialFallback = {"slice", "rupture", "adrenaline", "bladeflurry", "coldblood", "premeditation"}
-RH.utilityFallback = {"kick", "sprint", "vanish", "evasion", "blind", "gouge", "kidney", "sap", "distract", "feint", "preparation", "shadowstep"}
+RH.utilityFallback = {"kick", "sprint", "vanish", "evasion", "blind", "gouge", "kidney", "sap", "distract", "feint", "preparation", "shadowstep", "stealth"}
 
 function RH.SpellKeyForID(id)
   for key, ranks in pairs(RH.spells) do

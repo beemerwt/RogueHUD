@@ -11,7 +11,7 @@ RH.defaults = {
   x = 0, y = -190, width = 240, scale = 1,
   theme = "default", alpha = 1, stackGap = 2,
   style = {
-    barTexture = "smooth", font = "Inter SemiBold", fontSize = 12, fontOutline = "OUTLINE",
+    barTexture = "smooth", font = "Inter SemiBold", fontSize = 12, fontOutline = "",
     borderSize = 1, borderColor = {0, 0, 0, 1}, backdropColor = {0.06, 0.05, 0.05, 0.8},
     iconZoom = 0.08, iconShape = "square", iconOverlay = "none",
     ownIconBorder = false, iconBorderSize = 1, iconBorderColor = {0, 0, 0, 1},
@@ -36,8 +36,12 @@ RH.defaults = {
   barOrder = {"essential", "combo", "health", "energy", "swing", "utility"},
   energy = {enabled = true, height = 18, text = true, fontSize = 12},
   combo = {enabled = true, height = 9, gap = 2},
-  health = {enabled = false, height = 8, text = true, mode = "percent", fontSize = 12},
-  swing = {enabled = true, height = 3},
+  health = {
+    enabled = false, height = 18, text = true, mode = "percent", fontSize = 12,
+    combatIndicator = true, combatBottom = {1, 0, 0, 0.7}, combatTop = {1, 0, 0, 0},
+    pvpIndicator = true, combatIcon = true,
+  },
+  swing = {enabled = true, height = 3, hideBlizzardRanged = true},
   gcd = {enabled = true, color = {0.35, 0.9, 1, 1}},
   cast = {
     enabled = true, side = "BELOW", offset = 10, height = 26,
@@ -95,7 +99,7 @@ function RH.MigrateStyle(db)
     db.darkColors = Copy(RH.defaults.darkColors)
     for key, values in pairs({
       energy = {height = 18, fontSize = 12}, combo = {height = 9, gap = 2},
-      health = {height = 8, fontSize = 12}, swing = {height = 3},
+      health = {height = 18, fontSize = 12}, swing = {height = 3},
       poison = {size = 28, gap = 2},
     }) do
       db[key] = type(db[key]) == "table" and db[key] or {}
